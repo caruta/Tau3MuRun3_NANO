@@ -573,12 +573,12 @@ def score_file(args):
             cn, mn = names["cand"], names["tokens"]["mu"]
             if "transformer" in clf:
                 import torch
-                from tau3muml.data import to_torch
+                from tau3muml.data import to_torch, t2np
                 sc = np.zeros(len(a), np.float32)
                 with torch.no_grad():
                     for i in range(0, len(a), 1024):
                         xb = to_torch({k: v[i:i + 1024] for k, v in x.items()}, torch.device("cpu"))
-                        sc[i:i + 1024] = torch.sigmoid(clf["transformer"](xb).float()).numpy()
+                        sc[i:i + 1024] = t2np(torch.sigmoid(clf["transformer"](xb).float()))
                 res["score_transformer"].append(sc)
             X = {"bdt_run2like": run2like_matrix(cn, mn, x["cand"], x["mu_feats"])[0],
                  "bdt_candmu": candmu_matrix(cn, mn, x["cand"], x["mu_feats"])[0]}

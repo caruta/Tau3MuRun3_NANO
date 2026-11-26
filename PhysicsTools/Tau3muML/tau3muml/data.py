@@ -117,6 +117,30 @@ def _load_shard(d, names, folds, roles):
     return x, meta
 
 
+_TORCH_DTYPE = {"float32": "float32", "float64": "float64", "float16": "float16", "bool": "bool",
+                "int64": "int64", "int32": "int32", "int16": "int16", "int8": "int8", "uint8": "uint8"}
+
+
+def np2t(a):
+    """numpy -> torch; works also with a torch built without NumPy support (as in some CMSSW releases)."""
+    a = np.ascontiguousarray(a)
+    try:
+        return torch.from_numpy(a)
+    except RuntimeError:
+        if a.size == 0:
+            return torch.zeros(a.shape, dtype=getattr(torch, _TORCH_DTYPE[a.dtype.name]))
+        return torch.frombuffer(bytearray(a.tobytes()), dtype=getattr(torch, _TORCH_DTYPE[a.dtype.name])).reshape(a.shape)
+
+
+def t2np(t):
+    """torch -> numpy, with the same fallback."""
+    t = t.detach().cpu().contiguous()
+    try:
+        return t.numpy()
+    except RuntimeError:
+        return np.array(t.tolist(), dtype=str(t.dtype).replace("torch.", "")).reshape(tuple(t.shape))
+
+
 def to_torch(x, device):
     """numpy batch -> torch, trimming each token type to the longest sequence in the batch."""
     out = {}
@@ -124,10 +148,10 @@ def to_torch(x, device):
         if k.endswith("_mask"):
             n = max(1, int(v.sum(1).max())) if len(v) else 1
             t = k[:-5]
-            out[k] = torch.from_numpy(np.ascontiguousarray(v[:, :n])).to(device, non_blocking=True)
-            out[f"{t}_feats"] = torch.from_numpy(np.ascontiguousarray(x[f"{t}_feats"][:, :n])).to(device, non_blocking=True)
+            out[k] = np2t(v[:, :n]).to(device, non_blocking=True)
+            out[f"{t}_feats"] = np2t(x[f"{t}_feats"][:, :n]).to(device, non_blocking=True)
         elif k == "cand":
-            out[k] = torch.from_numpy(np.ascontiguousarray(v)).to(device, non_blocking=True)
+            out[k] = np2t(v).to(device, non_blocking=True)
     return out
 
 
