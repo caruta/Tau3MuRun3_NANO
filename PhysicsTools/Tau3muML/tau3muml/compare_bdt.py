@@ -399,8 +399,8 @@ def save_models(ev, models, info, scores, meta, w, effs=(0.9, 0.8, 0.5, 0.2)):
     d = os.path.join(ev, "bdt_models")
     os.makedirs(d, exist_ok=True)
     for (name, k), clf in models.items():
-        if hasattr(clf, "save_model"):
-            clf.save_model(os.path.join(d, f"{name}_fold{k}.json"))
+        if hasattr(clf, "get_booster"):         # the bare booster: XGBClassifier.save_model fails with
+            clf.get_booster().save_model(os.path.join(d, f"{name}_fold{k}.json"))   # xgboost 2.1 + sklearn >= 1.6
         else:
             import pickle
             with open(os.path.join(d, f"{name}_fold{k}.pkl"), "wb") as fh:

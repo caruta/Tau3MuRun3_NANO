@@ -540,8 +540,9 @@ def load_classifiers(model_path, bdt_dir, threads):
         for m in METHODS[1:]:
             path = os.path.join(bdt_dir, f"{m}_fold0.json")
             if os.path.exists(path):
-                b = xgb.XGBClassifier()
+                b = xgb.Booster()
                 b.load_model(path)
+                b.set_param({"device": "cpu", "nthread": threads})   # trained on GPU, applied on CPU
                 clf[m] = b
     except Exception as e:
         print(f"BDTs skipped: {type(e).__name__}: {str(e)[:200]}")
@@ -590,7 +591,7 @@ def score_file(args):
                     X["bdt_run2"] = np.full((len(a), len(info["inputs"]["bdt_run2"])), np.nan, np.float32)
             for mth in METHODS[1:]:
                 if mth in clf:
-                    res[f"score_{mth}"].append(clf[mth].predict_proba(X[mth])[:, 1].astype(np.float32))
+                    res[f"score_{mth}"].append(clf[mth].inplace_predict(X[mth]).astype(np.float32))
             res["run"].append(ak.to_numpy(a["run"]))
             res["mass"].append(m[ok].astype(np.float32))
             res["npv"].append(ak.to_numpy(a["nPVtx"]).astype(np.int16))
