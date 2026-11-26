@@ -263,7 +263,10 @@ peak shapes fixed to the group's fit in `fit.json` (and again with the Ds mass a
 cross-check), and compares with the nPV-weighted MC efficiency. Cuts: the scores that keep 80/50/20% of
 the Ds MC, and the tau working points (90/80/50/20% signal efficiency). Output:
 `report/score_efficiency.csv` and `report/score_efficiency_ratio.png` (data/MC ratio per era).
-The third leg is a pion, not a muon, so these are out-of-distribution inputs for every classifier:
+The DsPhiPi builder does not write five Tau3Mu candidate columns (dr_max, dz_max, d0_sig, d0max_sig,
+diMuVtxFit_bestProb); `score` and `hist` rebuild them from the legs (`derive_cand_columns`), and
+`control_datamc.py check-derived --flat-dir ... --work ...` compares the rebuilt values with the
+builder's on Tau3Mu files. diMuVtxFit_bestProb is set to -1 (no extra muon). The third leg is a pion, not a muon, so these are out-of-distribution inputs for every classifier:
 what matters is whether data and MC agree, not the efficiency itself.
 
 ## Testing without the real ntuples

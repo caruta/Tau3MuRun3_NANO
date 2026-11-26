@@ -426,7 +426,7 @@ def stage2_file(args):
                 ok &= (m >= LOCAL_FIT[0]) & (m <= LOCAL_FIT[1])
             if not ok.any():
                 continue
-            a = a[ok]
+            a = derive_cand_columns(a[ok])
             m = m[ok]
             vals = variables(a, names)
             run = ak.to_numpy(a["run"])
@@ -491,6 +491,67 @@ def stage2_merge(args):
     print(f"merged {len(parts)} parts into {args.work}/hists.npz")
 
 
+# ---------------------------------------------------------------- candidate columns the DsPhiPi builder lacks
+DERIVED = ["cand_dr_max", "cand_dz_max", "cand_d0_sig", "cand_d0max_sig", "cand_diMuVtxFit_bestProb"]
+
+
+def derive_cand_columns(a, legs=("mu1", "mu2", "tr"), force=False):
+    """Tau3MuBuilder candidate columns that the DsPhiPi builder does not write, rebuilt from the legs:
+      dr_max          max dR between legs (exact)
+      dz_max          max |dz_i - dz_j|, dz w.r.t. PV[0] (builder: |vz_i - vz_j|; the PV cancels)
+      d0_sig/d0max_sig min/max |dxy w.r.t. the clean PV (cand_dxy_<leg>)| / leg dxyErr
+                      (builder: inner-track dxyError; the muon table has the best-track one)
+      diMuVtxFit_bestProb  -1, the builder's value when no extra OS muon makes a vertex with a leg
+    Existing columns are kept unless force=True (used to compare with the builder's values)."""
+    def L(name, i):
+        return leg(a, name, i) if name in a.fields else np.full(len(a), np.nan)
+
+    eta = [L("mu_eta", i) for i in range(3)]
+    phi = [L("mu_phi", i) for i in range(3)]
+    dz = [L("mu_dz", i) for i in range(3)]
+    err = [L("mu_dxyErr", i) for i in range(3)]
+    dxy = [np.asarray(ak.to_numpy(a[f"cand_dxy_{l}"]), np.float64) if f"cand_dxy_{l}" in a.fields
+           else L("mu_dxy", i) for i, l in enumerate(legs)]
+    pairs = [(0, 1), (1, 2), (0, 2)]
+    dr = [np.hypot(eta[i] - eta[j], (phi[i] - phi[j] + np.pi) % (2 * np.pi) - np.pi) for i, j in pairs]
+    sig = [np.abs(dxy[i]) / np.where(err[i] > 0, err[i], np.nan) for i in range(3)]
+    new = {"cand_dr_max": np.max(dr, 0),
+           "cand_dz_max": np.max([np.abs(dz[i] - dz[j]) for i, j in pairs], 0),
+           "cand_d0_sig": np.min(sig, 0), "cand_d0max_sig": np.max(sig, 0),
+           "cand_diMuVtxFit_bestProb": np.full(len(a), -1.0)}
+    for k, v in new.items():
+        if force or k not in a.fields:
+            a = ak.with_field(a, v.astype(np.float32), k)
+    return a
+
+
+def check_derived(args):
+    """Rebuilt columns vs the builder's, on Tau3Mu flat files (where both exist)."""
+    files = sorted(glob.glob(os.path.join(args.flat_dir, "Tau3Mu", args.check_sample, "*.root")))[:3]
+    if not files:
+        sys.exit(f"no files in {args.flat_dir}/Tau3Mu/{args.check_sample}")
+    br = DERIVED + ["mu_eta", "mu_phi", "mu_dz", "mu_dxy", "mu_dxyErr", "cand_dxy_mu1", "cand_dxy_mu2", "cand_dxy_mu3"]
+    ref, der = {k: [] for k in DERIVED}, {k: [] for k in DERIVED}
+    for f in files:
+        for a in read_chunks(f, br, 50000):
+            d = derive_cand_columns(a, legs=("mu1", "mu2", "mu3"), force=True)
+            for k in DERIVED:
+                if k in a.fields:
+                    ref[k].append(np.asarray(ak.to_numpy(a[k]), np.float64))
+                    der[k].append(np.asarray(ak.to_numpy(d[k]), np.float64))
+    print(f"{len(files)} files of {args.check_sample}: builder value vs rebuilt")
+    for k in DERIVED:
+        if not ref[k]:
+            print(f"  {k:26s} not in the files")
+            continue
+        r, x = np.concatenate(ref[k]), np.concatenate(der[k])
+        ok = np.isfinite(r) & np.isfinite(x) & (r > -998)
+        rel = np.abs(x[ok] - r[ok]) / np.maximum(np.abs(r[ok]), 1e-6)
+        q = np.percentile(rel, [50, 90, 99]) if ok.any() else [np.nan] * 3
+        print(f"  {k:26s} n={ok.sum():8d}  corr={np.corrcoef(r[ok], x[ok])[0, 1]:.4f}  |rel diff| median {q[0]:.3g}  "
+              f"90% {q[1]:.3g}  99% {q[2]:.3g}  (builder value <= -1 in {np.mean(r <= -1):.1%})")
+
+
 # ---------------------------------------------------------------- stage 4: classifier scores on Ds -> phi pi
 METHODS = ["transformer", "bdt_run2", "bdt_run2like", "bdt_candmu"]
 
@@ -542,7 +603,9 @@ def load_classifiers(model_path, bdt_dir, threads):
             if os.path.exists(path):
                 b = xgb.Booster()
                 b.load_model(path)
-                b.set_param({"device": "cpu", "nthread": threads})   # trained on GPU, applied on CPU
+                b.set_param({"nthread": threads})
+                if int(xgb.__version__.split(".")[0]) >= 2:
+                    b.set_param({"device": "cpu"})          # trained on GPU, applied on CPU
                 clf[m] = b
     except Exception as e:
         print(f"BDTs skipped: {type(e).__name__}: {str(e)[:200]}")
@@ -567,7 +630,7 @@ def score_file(args):
                 ok &= rng.random(len(ok)) < cfg["data_frac"]
             if not ok.any():
                 continue
-            a = a[ok]
+            a = derive_cand_columns(a[ok])
             x, miss = compute_tolerant(a, names)
             missing |= set(miss)
             cn, mn = names["cand"], names["tokens"]["mu"]
@@ -585,7 +648,8 @@ def score_file(args):
             if "bdt_run2" in clf:
                 try:
                     v = MB.compute(a)
-                    X["bdt_run2"] = np.stack([np.asarray(v[n], np.float32) for n in info["inputs"]["bdt_run2"]], 1)
+                    X["bdt_run2"] = np.stack([np.broadcast_to(np.asarray(v[n], np.float32), (len(a),))
+                                              for n in info["inputs"]["bdt_run2"]], 1)
                 except Exception as e:
                     missing.add(f"bdt_run2 inputs ({type(e).__name__}: {str(e)[:120]})")
                     X["bdt_run2"] = np.full((len(a), len(info["inputs"]["bdt_run2"])), np.nan, np.float32)
@@ -948,7 +1012,9 @@ def report(args):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("stage", choices=["fit", "fit-merge", "hist", "hist-merge", "report", "score", "score-report"])
+    ap.add_argument("stage", choices=["fit", "fit-merge", "hist", "hist-merge", "report", "score", "score-report",
+                                      "check-derived"])
+    ap.add_argument("--check-sample", default="2024_MC_Ds", help="check-derived: Tau3Mu sample to compare on")
     ap.add_argument("--work", required=True, help="output directory")
     ap.add_argument("--flat-dir")
     ap.add_argument("--train-set", help="training set (its stats.json gives the transformer inputs)")
@@ -981,6 +1047,8 @@ def main():
         return stage2_merge(args)
     if args.stage == "score-report":
         return score_report(args)
+    if args.stage == "check-derived":
+        return check_derived(args)
     if args.nparts > 1:
         os.makedirs(os.path.join(args.work, "parts"), exist_ok=True)
     cfg = dict(phi_window=args.phi_window, trk_pt_min=args.trk_pt_min, fsig_min=args.fsig_min, hlt=args.hlt,
