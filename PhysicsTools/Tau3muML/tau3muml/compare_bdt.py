@@ -25,6 +25,7 @@ and compares their out-of-fold scores with the transformer's (<out>/eval/scores.
 """
 import argparse
 import json
+import re
 import os
 import time
 
@@ -94,7 +95,26 @@ def candmu_matrix(cn, mn, cand, mu):
     return X, cn + [f"mu{i + 1}_{n}" for i in range(mu.shape[1]) for n in mn]
 
 
-def feature_sets(stats, cand, mu, meta, data_dir):
+def dropped_columns(names, drop):
+    """Columns of a BDT matrix that come from inputs in the transformer's drop list
+    ("cand:<n>" -> <n>; "mu:<n>" -> mu1_<n>.., min_mu_<n>, max_mu_<n>)."""
+    out = set()
+    for d in drop or ():
+        t, _, n = d.partition(":")
+        if t == "cand":
+            out.add(n)
+        elif t == "mu":
+            out |= {c for c in names if c in (f"min_mu_{n}", f"max_mu_{n}") or re.fullmatch(rf"mu\d_{re.escape(n)}", c)}
+    return [i for i, c in enumerate(names) if c in out]
+
+
+def apply_drop(X, names, drop):
+    bad = set(dropped_columns(names, drop))
+    keep = [i for i in range(len(names)) if i not in bad]
+    return X[:, keep], [names[i] for i in keep]
+
+
+def feature_sets(stats, cand, mu, meta, data_dir, drop=None):
     cn = stats["features"]["cand"]
     mn = stats["features"]["tokens"]["mu"]
     sets, extra = {}, {}
@@ -113,8 +133,11 @@ def feature_sets(stats, cand, mu, meta, data_dir):
     else:
         print(f"no {path}: bdt_run2 skipped (run scripts/make_bdt_table.py at Bari)")
 
-    sets["bdt_run2like"] = run2like_matrix(cn, mn, cand, mu) + (XGB_DEFAULT,)
-    sets["bdt_candmu"] = candmu_matrix(cn, mn, cand, mu) + (XGB_DEFAULT,)
+    # the transformer's dropped muon/candidate inputs are dropped from these too (bdt_run2 stays exact)
+    sets["bdt_run2like"] = apply_drop(*run2like_matrix(cn, mn, cand, mu), drop) + (XGB_DEFAULT,)
+    sets["bdt_candmu"] = apply_drop(*candmu_matrix(cn, mn, cand, mu), drop) + (XGB_DEFAULT,)
+    if drop:
+        print(f"inputs dropped from the BDTs as in the transformer: {[d for d in drop if d.split(':')[0] in ('cand', 'mu')]}")
     if "isGlobal" in mn:
         extra["is3glb"] = (mu[:, :, mn.index("isGlobal")].astype(np.float32) > 0.5).all(1)
     return sets, extra
@@ -315,10 +338,10 @@ def compare(data_dir, out_dir, bkg_scale, folds=range(5), plots=True):
     t0 = time.time()
     stats, cand, mu, meta = load_inputs(data_dir)
     print(f"loaded {len(meta['role'])} candidates in {time.time() - t0:.0f} s")
-    sets, extra = feature_sets(stats, cand, mu, meta, data_dir)
-    del cand, mu
     cfg_path = os.path.join(out_dir, "fold0", "config.json")
     cfg = json.load(open(cfg_path)) if os.path.exists(cfg_path) else {}
+    sets, extra = feature_sets(stats, cand, mu, meta, data_dir, drop=cfg.get("drop"))
+    del cand, mu
     prod = {int(a): float(b) for a, b in cfg["prod_frac"].items()} if cfg.get("prod_frac") else None
 
     scores, info, models = {}, {}, {}

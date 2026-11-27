@@ -643,8 +643,12 @@ def score_file(args):
                         xb = to_torch({k: v[i:i + 1024] for k, v in x.items()}, torch.device("cpu"))
                         sc[i:i + 1024] = t2np(torch.sigmoid(clf["transformer"](xb).float()))
                 res["score_transformer"].append(sc)
-            X = {"bdt_run2like": run2like_matrix(cn, mn, x["cand"], x["mu_feats"])[0],
-                 "bdt_candmu": candmu_matrix(cn, mn, x["cand"], x["mu_feats"])[0]}
+            X = {}
+            for mth, fn in (("bdt_run2like", run2like_matrix), ("bdt_candmu", candmu_matrix)):
+                if mth in clf:                  # the columns the BDT was trained with, by name
+                    full, fnames = fn(cn, mn, x["cand"], x["mu_feats"])
+                    want = info["inputs"].get(mth, fnames)
+                    X[mth] = full[:, [fnames.index(n) for n in want]]
             if "bdt_run2" in clf:
                 try:
                     v = MB.compute(a)
