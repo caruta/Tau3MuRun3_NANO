@@ -739,16 +739,28 @@ def score_report(args):
     fit = json.load(open(os.path.join(args.work, "fit.json")))
     files = sorted(glob.glob(os.path.join(args.work, "parts", "scores_part*.npz"))) or \
         [os.path.join(args.work, "scores.npz")]
-    zs = [dict(np.load(f, allow_pickle=True)) for f in files]
-    keys = set.intersection(*[set(z) for z in zs])
-    z = {k: np.concatenate([q[k] for q in zs]) for k in keys}
+    # compact columns, one file at a time (the per-candidate sample names alone would need GBs)
+    cols = {"run": np.int32, "mass": np.float32, "npv": np.int16, "sample_is_data": bool}
+    parts, keys = [], None
+    for f in files:
+        with np.load(f, allow_pickle=True) as q:
+            k = set(q.files)
+            keys = k if keys is None else keys & k
+            d = {c: q[c].astype(t) for c, t in cols.items() if c in k}
+            d.update({c: q[c].astype(np.float32) for c in k if c.startswith("score_")})
+            uniq, inv = np.unique(q["sample"], return_inverse=True)
+            d["era"] = np.array([era_of(str(u)) for u in uniq], dtype="U4")[inv.ravel()]
+        parts.append(d)
+    keys = (keys - {"sample"}) | {"era"}
+    z = {k: np.concatenate([d[k] for d in parts]) for k in keys}
+    del parts
     methods = [m for m in METHODS if f"score_{m}" in z]
     print(f"{len(files)} score files, {len(z['run'])} candidates, methods {methods}")
     tau_cuts = {}
     if args.bdt_dir and os.path.exists(os.path.join(args.bdt_dir, "models.json")):
         tau_cuts = json.load(open(os.path.join(args.bdt_dir, "models.json"))).get("tau_signal_eff_cuts", {})
     data = z["sample_is_data"].astype(bool)
-    era = np.array([era_of(str(s)) for s in z["sample"]])
+    era = z["era"]
     run = z["run"]
     groups = {"all": data, "early": data & (run < RUN_SPLIT), "late": data & (run >= RUN_SPLIT)}
     for e in sorted(set(era[data])):
@@ -760,7 +772,6 @@ def score_report(args):
     rows = []
     for meth in methods:
         s = z[f"score_{meth}"]
-        w_all = np.asarray(fit["pv_weights"]["all"])[npv]
         cuts = {f"Ds MC eff {e:g}": float(np.quantile(s[mc], 1 - e)) for e in (0.8, 0.5, 0.2)}
         for e, c in tau_cuts.get(meth, {}).items():
             cuts[f"tau eff {e}"] = c
