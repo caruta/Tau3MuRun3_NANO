@@ -688,6 +688,8 @@ def stage_score(args, cfg, names, files):
                 print(f"  score: {i + 1}/{len(files)} files, {n} candidates, {time.time() - t0:.0f} s", flush=True)
     for e in errors:
         print("  failed:", e)
+    if errors and not parts:
+        sys.exit(f"all {len(errors)} files failed: nothing written (is the code at Bari up to date? git log -1)")
     if missing:
         print("inputs not computable on these files (set to 0):", sorted(missing))
     keys = set.intersection(*[set(p) for p in parts]) if parts else set()
