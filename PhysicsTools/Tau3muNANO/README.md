@@ -54,17 +54,14 @@ Let's move now to the analysis directory Tau3MuANA!
 
 ## Whole Run 3 (2022, 2023, 2025, 2026)
 
-All years are processed with the same release and ntuplizer as 2024; eras, campaigns, global tags,
-golden JSONs and MC samples of each year are in `crab_submission/Runs.json` (MC names with `*` are
-resolved with DAS at submission and must match exactly one dataset).
+All years are processed with the same release and ntuplizer as 2024; eras, campaigns, global tags and
+golden JSONs of each year are in `crab_submission/Runs.json`. Only the 2024 MC samples are used, for
+every year (the other years have no MC entries).
 
 ```bash
 cd crab_submission
 voms-proxy-init -voms cms -rfc
-python3 getDatset.py --year 2026 --discover     # 2026 campaigns: fill the 2026 block of Runs.json first
-python3 getDatset.py --year 2023                # data datasets of each era -> datasets/
-bash test_year.sh 2023 data                     # one file per era, both channels, with that year's GT
-bash test_year.sh 2023 mc
-source submitAllJobs.sh 2023 false signal; source submitAllJobs.sh 2023 false control
-source submitAllJobs.sh 2023 true signal;  source submitAllJobs.sh 2023 true control
+python3 getDatset.py --year 2026                # data datasets of each era -> datasets/
+bash test_year.sh 2026 data                     # one file per era, both channels, with that year's GT
+source submitAllJobs.sh 2026 false signal; source submitAllJobs.sh 2026 false control
 ```

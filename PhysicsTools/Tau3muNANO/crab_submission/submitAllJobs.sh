@@ -41,6 +41,9 @@ if [ "$MCflag" == "false" ]; then
 else
     type="MC"
     readarray -t era < <(jq -r --arg y "$year" '.[$y].MC_era[]' Runs.json)
+    if [ ${#era[@]} -eq 0 ]; then
+        echo "no MC for $year in Runs.json: only the 2024 MC samples are used for the whole of Run 3"; return
+    fi
 fi
 if [ ${#era[@]} -eq 0 ]; then
     echo "no eras for $year in Runs.json"; return
