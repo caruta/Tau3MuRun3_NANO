@@ -9,12 +9,12 @@
             "G"
         ],
         "GTs": [
-            "124X_dataRun3_PromptAnalysis_v1",
-            "124X_dataRun3_PromptAnalysis_v1",
-            "124X_dataRun3_PromptAnalysis_v1",
-            "124X_dataRun3_Prompt_v10",
-            "130X_dataRun3_PromptAnalysis_v1",
-            "130X_dataRun3_PromptAnalysis_v1"
+            "160X_dataRun3_Prompt_v1",
+            "160X_dataRun3_Prompt_v1",
+            "160X_dataRun3_Prompt_v1",
+            "160X_dataRun3_Prompt_v1",
+            "160X_dataRun3_Prompt_v1",
+            "160X_dataRun3_Prompt_v1"
         ],
         "golden_json": [
             "Collisions22/Cert_Collisions2022_eraC_355862_357482_Golden.json",
@@ -50,13 +50,13 @@
             "D-v2"
         ],
         "GTs": [
-            "130X_dataRun3_PromptAnalysis_v1",
-            "130X_dataRun3_PromptAnalysis_v1",
-            "130X_dataRun3_PromptAnalysis_v1",
-            "130X_dataRun3_PromptAnalysis_v1",
-            "130X_dataRun3_PromptAnalysis_v1",
-            "130X_dataRun3_PromptAnalysis_v1",
-            "130X_dataRun3_PromptAnalysis_v1"
+            "160X_dataRun3_Prompt_v1",
+            "160X_dataRun3_Prompt_v1",
+            "160X_dataRun3_Prompt_v1",
+            "160X_dataRun3_Prompt_v1",
+            "160X_dataRun3_Prompt_v1",
+            "160X_dataRun3_Prompt_v1",
+            "160X_dataRun3_Prompt_v1"
         ],
         "golden_json": [
             "Collisions23/Cert_Collisions2023_eraB_366403_367079_Golden.json",
@@ -172,14 +172,14 @@
             "G"
         ],
         "GTs": [
-            "150X_dataRun3_Prompt_v1",
-            "150X_dataRun3_Prompt_v1",
-            "150X_dataRun3_Prompt_v1",
-            "150X_dataRun3_Prompt_v1",
-            "150X_dataRun3_Prompt_v1",
-            "150X_dataRun3_Prompt_v1",
-            "150X_dataRun3_Prompt_v1",
-            "150X_dataRun3_Prompt_v1"
+            "160X_dataRun3_Prompt_v1",
+            "160X_dataRun3_Prompt_v1",
+            "160X_dataRun3_Prompt_v1",
+            "160X_dataRun3_Prompt_v1",
+            "160X_dataRun3_Prompt_v1",
+            "160X_dataRun3_Prompt_v1",
+            "160X_dataRun3_Prompt_v1",
+            "160X_dataRun3_Prompt_v1"
         ],
         "golden_json": [
             "Collisions25/Cert_Collisions2025_391658_398903_Golden.json",
