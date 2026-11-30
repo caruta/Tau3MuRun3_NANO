@@ -269,6 +269,13 @@ diMuVtxFit_bestProb); `score` and `hist` rebuild them from the legs (`derive_can
 builder's on Tau3Mu files. diMuVtxFit_bestProb is set to -1 (no extra muon). The third leg is a pion, not a muon, so these are out-of-distribution inputs for every classifier:
 what matters is whether data and MC agree, not the efficiency itself.
 
+### Whole Run 3
+
+One work directory per year, each with the 2024 Ds->phi pi MC (`--mc '2024_MC_DsPhiPi'`), e.g. for 2022
+`--data '2022era*' --work .../control_2022`, then fit -> fit-merge -> hist -> hist-merge -> report and
+score -> score-report as for 2024. The early/late split is used only for 2024 (`--run-split` to change it).
+`scripts/run3_summary.py 2022:<work> 2023:<work> 2024:<work> ...` puts the years side by side in time order.
+
 ## Testing without the real ntuples
 
 ```bash

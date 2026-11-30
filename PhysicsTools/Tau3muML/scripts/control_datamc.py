@@ -59,7 +59,7 @@ LOCAL_FIT = (1.88, 2.08)        # range of the Ds fit
 SBL = (1.905, 1.925)            # sidebands next to the Ds peak (right of the D+ peak)
 SBR = (2.015, 2.055)
 SLICES = np.round(np.arange(LOCAL_FIT[0], LOCAL_FIT[1] + 1e-9, 0.005), 4)   # 5 MeV slices for nPV
-RUN_SPLIT = 383000
+RUN_SPLIT = 383000          # early/late split, 2024 only (set in main: 0 = no split)
 MU_MASS = 0.1056584
 N_BINS = 40
 MC_SAMPLE_MAX = 300000   # MC values per input used to choose the bins
@@ -120,8 +120,10 @@ def groups_of(sample, run):
     era = era_of(sample)
     if era == "MC":
         return [("MC", np.ones(len(run), bool))]
-    return [(f"era{era}", np.ones(len(run), bool)), ("early", run < RUN_SPLIT), ("late", run >= RUN_SPLIT),
-            ("all", np.ones(len(run), bool))]
+    out = [(f"era{era}", np.ones(len(run), bool)), ("all", np.ones(len(run), bool))]
+    if RUN_SPLIT:
+        out += [("early", run < RUN_SPLIT), ("late", run >= RUN_SPLIT)]
+    return out
 
 
 # ---------------------------------------------------------------- feature evaluation
@@ -768,7 +770,9 @@ def score_report(args):
     data = z["sample_is_data"].astype(bool)
     era = z["era"]
     run = z["run"]
-    groups = {"all": data, "early": data & (run < RUN_SPLIT), "late": data & (run >= RUN_SPLIT)}
+    groups = {"all": data}
+    if RUN_SPLIT:
+        groups.update(early=data & (run < RUN_SPLIT), late=data & (run >= RUN_SPLIT))
     for e in sorted(set(era[data])):
         groups[f"era{e}"] = data & (era == e)
     groups = {g: m for g, m in groups.items() if g in fit["fits"] and m.sum() >= args.min_cands}
@@ -976,7 +980,7 @@ def report(args):
 
     # separation vs era for the worst inputs
     top = worst[:30]
-    cols = ["all", "early", "late"] + eras
+    cols = (["all", "early", "late"] if RUN_SPLIT else ["all"]) + eras
     M = np.array([[sep.get((k, g), np.nan) for g in cols] for k in top])
     fig, ax = plt.subplots(figsize=(1.0 * len(cols) + 4, 0.32 * len(top) + 1.5))
     im = ax.imshow(M, aspect="auto", cmap="viridis", vmin=0, vmax=max(0.2, np.nanmax(M) if M.size else 0.2))
@@ -1001,7 +1005,8 @@ def report(args):
         nc = 4; nr = int(np.ceil(len(keys) / nc))
         fig, axs = plt.subplots(nr, nc, figsize=(4.2 * nc, 3.2 * nr), squeeze=False)
         for ax, k in zip(axs.ravel(), keys):
-            for g, c in (("early", "C0"), ("late", "C3")):
+            pair = ("early", "late") if RUN_SPLIT else (eras[0], eras[-1]) if eras else ("all",)
+            for g, c in zip(pair, ("C0", "C3")):
                 if (g, "peak", k) not in H:
                     continue
                 al, ar = alphas(fit["fits"][g])
@@ -1052,10 +1057,20 @@ def main():
     ap.add_argument("--model", help="score: transformer checkpoint (<OUT>/fold0/best.pt)")
     ap.add_argument("--bdt-dir", help="score, score-report: <OUT>/eval/bdt_models (saved by compare_bdt)")
     ap.add_argument("--threads", type=int, default=2, help="score: torch threads per process")
+    ap.add_argument("--run-split", type=int, default=None,
+                    help="run number splitting early/late (default: 383000 for 2024 data, none for other years)")
     ap.add_argument("--min-cands", type=int, default=1000, help="score-report: skip data groups with fewer candidates")
     args = ap.parse_args()
     sys.stdout.reconfigure(line_buffering=True)
     os.makedirs(args.work, exist_ok=True)
+    global RUN_SPLIT
+    fit_path = os.path.join(args.work, "fit.json")
+    if args.run_split is not None:
+        RUN_SPLIT = args.run_split
+    elif args.stage == "fit" or not os.path.exists(fit_path):
+        RUN_SPLIT = 383000 if all("2024" in d for d in args.data) else 0
+    else:                                   # later stages: as chosen when fitting
+        RUN_SPLIT = json.load(open(fit_path))["cfg"].get("run_split", 383000)
     if args.stage == "report":
         return report(args)
     if args.stage == "fit-merge":
@@ -1069,7 +1084,7 @@ def main():
     if args.nparts > 1:
         os.makedirs(os.path.join(args.work, "parts"), exist_ok=True)
     cfg = dict(phi_window=args.phi_window, trk_pt_min=args.trk_pt_min, fsig_min=args.fsig_min, hlt=args.hlt,
-               step=args.step, data_frac=args.data_frac)
+               step=args.step, data_frac=args.data_frac, run_split=RUN_SPLIT)
     stats = json.load(open(os.path.join(args.train_set, "stats.json")))
     names = stats["features"]
     files = list_files(args.flat_dir, args.data, args.mc)
