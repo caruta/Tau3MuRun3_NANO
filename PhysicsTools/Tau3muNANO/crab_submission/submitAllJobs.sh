@@ -22,61 +22,28 @@ if [ "$MCflag" != "true" ] && [ "$MCflag" != "false" ]; then
     return
 fi
 
-declare -a era2022preE=("C" "D-v1" "D-v2" "E")
-declare -a era2022postE=("F" "G")
-declare -a era2023=("B" "C-v1" "C-v2" "C-v3" "C-v4" "D-v1" "D-v2")
-declare -a era2024=("C" "D" "E" "F" "G" "H" "I" "I-v2" "I-v3")
-declare -a era2025=("B" "C-v1" "C-v2" "D" "E" "F-v1" "F-v2" "G")
-readarray -t MCeras22 < <(jq -r '.["2022"].MC_era[]' Runs.json)
-readarray -t MCeras23 < <(jq -r '.["2023"].MC_era[]' Runs.json)
-readarray -t MCeras24 < <(jq -r '.["2024"].MC_era[]' Runs.json)
-
-current_dir=$(pwd)
-
+# Data eras and MC samples of each year come from Runs.json. The whole of Run 3 is processed with the
+# same release as 2024 (the transformer ntuplizer only exists there); older MiniAOD is readable in it.
+if [[ "$(pwd)" != *"CMSSW_15_"* ]] && [[ "$(pwd)" != *"CMSSW_16_"* ]] && [[ "$(pwd)" != *"CMSSW_17_"* ]]; then
+    echo "WARNING: not inside a CMSSW_15/16/17 area: the transformer ntuplizer needs the release used for 2024"
+fi
+if [ "$(jq -r --arg y "$year" 'has($y)' Runs.json)" != "true" ]; then
+    echo "year $year is not in Runs.json"; return
+fi
 if [ "$MCflag" == "false" ]; then
     type=""
-    if [[ "$current_dir" == *"CMSSW_15_"* ]] || [[ "$current_dir" == *"CMSSW_16_"* ]] || [[ "$current_dir" == *"CMSSW_17_"* ]]; then
-        if [[ "$year" == "2025" ]]; then
-            era=("${era2025[@]}")
-        elif [[ "$year" == "2024" ]]; then
-            era=("${era2024[@]}")
-        elif [[ "$year" == "2023" ]]; then
-            era=("${era2023[@]}")
-        else
-            return
+    readarray -t era < <(jq -r --arg y "$year" '.[$y].Eras[]' Runs.json)
+    for i in "${era[@]}"; do
+        if [ ! -s "datasets/datasets_${year}_${i}.txt" ]; then
+            echo "missing datasets/datasets_${year}_${i}.txt: run  python3 getDatset.py --year ${year}  first"; return
         fi
-    elif [[ "$current_dir" == *"CMSSW_14_"* ]]; then
-        if [[ "$year" == "2024" ]]; then
-            era=("${era2024[@]}")
-        else
-            return
-        fi
-    elif [[ "$current_dir" == *"CMSSW_13_"* ]]; then
-        if [[ "$year" == "2022" ]]; then
-            era=("${era2022postE[@]}")
-        elif [[ "$year" == "2023" ]]; then
-            era=("${era2023[@]}")
-        else
-            return
-        fi
-    elif [[ "$current_dir" == *"CMSSW_12_"* ]]; then
-        if [[ "$year" == "2022" ]]; then
-            era=("${era2022preE[@]}")
-        else
-            return
-        fi
-    else
-        return
-    fi
+    done
 else
     type="MC"
-    if [[ "$year" == "2022" ]]; then
-        era=("${MCeras22[@]}")
-    elif [[ "$year" == "2023" ]]; then
-        era=("${MCeras23[@]}")
-    else
-        era=("${MCeras24[@]}")
-    fi
+    readarray -t era < <(jq -r --arg y "$year" '.[$y].MC_era[]' Runs.json)
+fi
+if [ ${#era[@]} -eq 0 ]; then
+    echo "no eras for $year in Runs.json"; return
 fi
 
 for i in "${era[@]}"; do

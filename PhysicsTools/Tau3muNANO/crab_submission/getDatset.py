@@ -40,12 +40,19 @@ if __name__ == "__main__":
         os.makedirs("datasets")
     argparser = argparse.ArgumentParser()
     argparser.add_argument("--year", required=True, type=str, help="Year of the dataset")
+    argparser.add_argument("--discover", action="store_true",
+                           help="list the MINIAOD campaigns of ParkingDoubleMuonLowMass0 for this year (to fill Runs.json)")
     args = argparser.parse_args()
     year = args.year
+    if args.discover:
+        q = f"dataset=/ParkingDoubleMuonLowMass0/Run{year}*/MINIAOD"
+        out = subprocess.run(["/cvmfs/cms.cern.ch/common/dasgoclient", f"-query={q}"], capture_output=True, text=True)
+        print(f"{q}:")
+        print(out.stdout or out.stderr)
+        exit()
     with open("Runs.json", "r") as file:
         data = json.load(file)[year]
     for i, era in enumerate(data["Eras"]): 
-        print("ecco")
         print("dataset=/"+data["database"]+ "/"+ data["Campaign"][i]+"/MINIAOD")
         fetch_DAS("dataset=/"+data["database"]+ "/"+ data["Campaign"][i]+"/MINIAOD", year=year, era=era, timeout=15, max_retries=5)
         with open(f"datasets/datasets_{year}_{era}.txt", "r") as filetxt:

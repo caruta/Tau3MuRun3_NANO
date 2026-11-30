@@ -8,6 +8,10 @@ options.register('isMC', True,
                  VarParsing.VarParsing.multiplicity.singleton, 
                  VarParsing.VarParsing.varType.bool, 
                  "True if MC, False if Data")
+options.register('globalTag', '',
+                 VarParsing.VarParsing.multiplicity.singleton,
+                 VarParsing.VarParsing.varType.string,
+                 "override the global tag (local tests of other years)")
 options.parseArguments()
 
 isMC = options.isMC
@@ -22,9 +26,9 @@ process.load("TrackingTools.TransientTrack.TransientTrackBuilder_cfi")
 
 from Configuration.AlCa.GlobalTag import GlobalTag
 if isMC:
-    process.GlobalTag = GlobalTag(process.GlobalTag, '140X_mcRun3_2024_realistic_v26', '')
+    process.GlobalTag = GlobalTag(process.GlobalTag, options.globalTag or '140X_mcRun3_2024_realistic_v26', '')
 else:
-    process.GlobalTag = GlobalTag(process.GlobalTag, '160X_dataRun3_Prompt_v1', '')
+    process.GlobalTag = GlobalTag(process.GlobalTag, options.globalTag or '160X_dataRun3_Prompt_v1', '')
 
 output_name = "dsphipi_output_MC.root" if isMC else "dsphipi_output_Data.root"
 
@@ -41,7 +45,7 @@ data_files = [
 ]
 
 process.source = cms.Source("PoolSource",
-    fileNames = cms.untracked.vstring(mc_files if isMC else data_files)
+    fileNames = cms.untracked.vstring(options.inputFiles or (mc_files if isMC else data_files))
 )
 
 process.load("PhysicsTools.Tau3muNANO.DsPhiPi_builder_cff")
