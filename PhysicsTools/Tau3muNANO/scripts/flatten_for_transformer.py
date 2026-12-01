@@ -24,6 +24,7 @@ Example:
   python3 flatten_for_transformer.py --channel Tau3Mu -o out/sig_Ds tau3mu_output_MC.root
 """
 import argparse
+import json
 import os
 
 import awkward as ak
@@ -242,6 +243,9 @@ def main():
     finally:
         for f in files.values():
             f.close()
+    # completion marker: make_flatten_jobs.py --update treats only parts with it as done
+    with open(f"{args.output}.done", "w") as fh:
+        json.dump({"inputs": args.inputs, "candidates": int(ncands), "folds": sorted(files)}, fh)
     print(f"wrote {ncands} candidates to {len(files)} fold files with prefix {args.output}")
 
 

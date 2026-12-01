@@ -37,6 +37,9 @@ def main():
                     help="jobs per condor_submit (site limit MAX_JOBS_PER_SUBMISSION, see condor_config_val)")
     ap.add_argument("--only", default=None, help="regex on '<channel>/<sample>' to restrict the samples")
     ap.add_argument("--all-timestamps", action="store_true")
+    ap.add_argument("--update", action="store_true",
+                    help="only CRAB outputs not flattened yet (same --work-dir and --out-dir as the first round): "
+                         "new parts continue the numbering; parts without a .done marker are redone")
     args = ap.parse_args()
 
     task_dirs = sorted(glob.glob(os.path.join(args.base, "*", f"Skim*_{args.year}*_{args.tag}")))
@@ -66,9 +69,29 @@ def main():
         files = sorted(f for s in stamps for f in glob.glob(os.path.join(s, "*", "*.root")))
         if not files:
             continue
+        k0 = 0
+        if args.update:
+            done, redo = set(), []
+            for fl in glob.glob(os.path.join(args.work_dir, "filelists", f"{channel}_{sample}_part*.txt")):
+                k = int(re.search(r"_part(\d+)\.txt$", fl).group(1))
+                k0 = max(k0, k + 1)
+                prev = os.path.join(os.path.abspath(args.out_dir), channel, sample, f"{sample}_part{k}")
+                if os.path.exists(prev + ".done"):
+                    done |= set(open(fl).read().split())
+                else:                        # failed or never ran: drop partial outputs, redo its files
+                    redo.append(k)
+                    for old in glob.glob(prev + "_fold*.root"):
+                        os.remove(old)
+                    os.remove(fl)                # its files go into the new parts
+            if redo:
+                print(f"{channel}/{sample}: parts {sorted(redo)} have no .done marker, their files are redone")
+            files = [f for f in files if f not in done]
+            if not files:
+                summary.append((channel, sample, "data" if is_data else "MC", 0, 0))
+                continue
         n = args.files_per_job
         chunks = [files[i : i + n] for i in range(0, len(files), n)]
-        for k, chunk in enumerate(chunks):
+        for k, chunk in enumerate(chunks, start=k0):
             tag = f"{channel}_{sample}_part{k}"
             flist = os.path.abspath(os.path.join(args.work_dir, "filelists", tag + ".txt"))
             with open(flist, "w") as fh:
@@ -76,6 +99,8 @@ def main():
             out_prefix = os.path.join(os.path.abspath(args.out_dir), channel, sample, f"{sample}_part{k}")
             jobs.append(f"{channel} {int(is_data)} {out_prefix} {flist}")
         summary.append((channel, sample, "data" if is_data else "MC", len(files), len(chunks)))
+    if args.update:
+        print("--update: 'files' and 'jobs' below count only what is new")
 
     with open(os.path.join(args.work_dir, "jobs.txt"), "w") as fh:
         fh.write("\n".join(jobs) + "\n")
