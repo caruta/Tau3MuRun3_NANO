@@ -276,6 +276,13 @@ One work directory per year, each with the 2024 Ds->phi pi MC (`--mc '2024_MC_Ds
 score -> score-report as for 2024. The early/late split is used only for 2024 (`--run-split` to change it).
 `scripts/run3_summary.py 2022:<work> 2023:<work> 2024:<work> ...` puts the years side by side in time order.
 
+### tau -> 3 mu sidebands, whole Run 3
+
+`scripts/run3_tau3mu.py` scores a fraction of the data candidates (|Q| = 1, all kept masses) of each year
+with the 2024 models and compares, per year-era, the background passing the 2024 tau working points, an
+expected-limit proxy sqrt(B / B_bdt_run2) and the near/far sideband ratio (sculpting). 2024 uses only
+fold-0 files. Batch: `submit_control_datamc.sub` with `script=run3_tau3mu.py stage=score`.
+
 ## Testing without the real ntuples
 
 ```bash

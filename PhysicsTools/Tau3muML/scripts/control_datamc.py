@@ -614,10 +614,47 @@ def load_classifiers(model_path, bdt_dir, threads):
     return clf, names, info
 
 
+def classifier_scores(a, names, clf, info, missing):
+    """Scores of the loaded classifiers (load_classifiers) for the candidates of chunk `a`;
+    inputs that cannot be computed are added to `missing`."""
+    import make_bdt_table as MB
+    from tau3muml.compare_bdt import candmu_matrix, run2like_matrix
+    out = {}
+    x, miss = compute_tolerant(a, names)
+    missing |= set(miss)
+    cn, mn = names["cand"], names["tokens"]["mu"]
+    if "transformer" in clf:
+        import torch
+        from tau3muml.data import to_torch, t2np
+        sc = np.zeros(len(a), np.float32)
+        with torch.no_grad():
+            for i in range(0, len(a), 1024):
+                xb = to_torch({k: v[i:i + 1024] for k, v in x.items()}, torch.device("cpu"))
+                sc[i:i + 1024] = t2np(torch.sigmoid(clf["transformer"](xb).float()))
+        out["transformer"] = sc
+    X = {}
+    for mth, fn in (("bdt_run2like", run2like_matrix), ("bdt_candmu", candmu_matrix)):
+        if mth in clf:                  # the columns the BDT was trained with, by name
+            full, fnames = fn(cn, mn, x["cand"], x["mu_feats"])
+            want = info["inputs"].get(mth, fnames)
+            X[mth] = full[:, [fnames.index(n) for n in want]]
+    if "bdt_run2" in clf:
+        try:
+            v = MB.compute(a)
+            X["bdt_run2"] = np.stack([np.broadcast_to(np.asarray(v[n], np.float32), (len(a),))
+                                      for n in info["inputs"]["bdt_run2"]], 1)
+        except Exception as e:
+            missing.add(f"bdt_run2 inputs ({type(e).__name__}: {str(e)[:120]})")
+            X["bdt_run2"] = np.full((len(a), len(info["inputs"]["bdt_run2"])), np.nan, np.float32)
+    for mth in METHODS[1:]:
+        if mth in clf:
+            out[mth] = clf[mth].inplace_predict(X[mth]).astype(np.float32)
+    return out
+
+
 def score_file(args):
     path, sample, is_data, cfg, names, model_path, bdt_dir, threads = args
     import make_bdt_table as MB
-    from tau3muml.compare_bdt import candmu_matrix, run2like_matrix
     clf, mnames, info = load_classifiers(model_path, bdt_dir, threads)
     names = mnames or names
     rng = np.random.default_rng(zlib.crc32(path.encode()))
@@ -633,35 +670,8 @@ def score_file(args):
             if not ok.any():
                 continue
             a = derive_cand_columns(a[ok])
-            x, miss = compute_tolerant(a, names)
-            missing |= set(miss)
-            cn, mn = names["cand"], names["tokens"]["mu"]
-            if "transformer" in clf:
-                import torch
-                from tau3muml.data import to_torch, t2np
-                sc = np.zeros(len(a), np.float32)
-                with torch.no_grad():
-                    for i in range(0, len(a), 1024):
-                        xb = to_torch({k: v[i:i + 1024] for k, v in x.items()}, torch.device("cpu"))
-                        sc[i:i + 1024] = t2np(torch.sigmoid(clf["transformer"](xb).float()))
-                res["score_transformer"].append(sc)
-            X = {}
-            for mth, fn in (("bdt_run2like", run2like_matrix), ("bdt_candmu", candmu_matrix)):
-                if mth in clf:                  # the columns the BDT was trained with, by name
-                    full, fnames = fn(cn, mn, x["cand"], x["mu_feats"])
-                    want = info["inputs"].get(mth, fnames)
-                    X[mth] = full[:, [fnames.index(n) for n in want]]
-            if "bdt_run2" in clf:
-                try:
-                    v = MB.compute(a)
-                    X["bdt_run2"] = np.stack([np.broadcast_to(np.asarray(v[n], np.float32), (len(a),))
-                                              for n in info["inputs"]["bdt_run2"]], 1)
-                except Exception as e:
-                    missing.add(f"bdt_run2 inputs ({type(e).__name__}: {str(e)[:120]})")
-                    X["bdt_run2"] = np.full((len(a), len(info["inputs"]["bdt_run2"])), np.nan, np.float32)
-            for mth in METHODS[1:]:
-                if mth in clf:
-                    res[f"score_{mth}"].append(clf[mth].inplace_predict(X[mth]).astype(np.float32))
+            for k, v in classifier_scores(a, names, clf, info, missing).items():
+                res[f"score_{k}"].append(v)
             res["run"].append(ak.to_numpy(a["run"]))
             res["mass"].append(m[ok].astype(np.float32))
             res["npv"].append(ak.to_numpy(a["nPVtx"]).astype(np.int16))
