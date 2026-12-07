@@ -44,7 +44,7 @@ from tau3muml import data as D  # noqa: E402
 BRANCHES = ["run", "event", "cand_idx", "cand_channel", "isData",
             "cand_chi2", "cand_ndof", "cand_pointingAngle", "cand_cosPointingAngle", "cand_flightDistSig",
             "cand_d0_sig", "cand_d0max_sig", "cand_kin_ok", "cand_kin_mass", "cand_kin_massErr", "cand_mass",
-            "mu_pt", "mu_eta", "mu_phi", "mu_chi2LocalPosition", "mu_trkKink", "mu_segmComp", "mu_softMvaRun3",
+            "mu_pt", "mu_eta", "mu_phi", "mu_chi2LocalPosition", "mu_trkKink", "mu_segmComp", "mu_softMvaRun3", "mu_softMva",
             "mu_isGlobal", "trk_pt", "trk_eta", "trk_phi", "trk_ip3d_sv",
             "trk_pair_leg1_dca", "trk_pair_leg2_dca", "trk_pair_leg3_dca"]
 VARS = ["Pt_mu3", "cLP_max", "tKink_max", "segmComp_min", "mvaId_mu1", "mvaId_mu2", "mvaId_mu3", "fv_nC",
@@ -74,12 +74,16 @@ def compute(a):
         return clean(ak.to_numpy(a[name]))
 
     mva = np.take_along_axis(mu("mu_softMvaRun3"), order, axis=1)
+    # the older soft MVA, also in the 2022-23 MiniAOD (softMvaRun3 is not): used when softMvaRun3 is dropped
+    smva = (np.take_along_axis(mu("mu_softMva"), order, axis=1) if "mu_softMva" in a.fields
+            else np.full(mu_pt.shape, np.nan))
     out = {
         "Pt_mu3": mu_pt.min(1),
         "cLP_max": np.nanmax(mu("mu_chi2LocalPosition"), 1),
         "tKink_max": np.nanmax(mu("mu_trkKink"), 1),
         "segmComp_min": np.nanmin(mu("mu_segmComp"), 1),
         "mvaId_mu1": mva[:, 0], "mvaId_mu2": mva[:, 1], "mvaId_mu3": mva[:, 2],
+        "softMva_mu1": smva[:, 0], "softMva_mu2": smva[:, 1], "softMva_mu3": smva[:, 2],
         "fv_nC": clean(get("cand_chi2")) / np.maximum(clean(get("cand_ndof"), 1.0), 1e-3) * np.ones(len(a)),
         "fv_dphi3D": (clean(a["cand_pointingAngle"]) if "cand_pointingAngle" in a.fields
                       else np.arccos(np.clip(clean(a["cand_cosPointingAngle"]), -1, 1))),

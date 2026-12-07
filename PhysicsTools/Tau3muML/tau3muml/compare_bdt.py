@@ -77,11 +77,11 @@ def load_inputs(data_dir):
     return stats, np.concatenate(cand), np.concatenate(mu), meta
 
 
-def run2like_matrix(cn, mn, cand, mu):
+def run2like_matrix(cn, mn, cand, mu, mu_inputs=None):
     """bdt_run2like inputs from the transformer's candidate and muon-token features."""
     ci = [cn.index(n) for n in RUN2LIKE_CAND if n in cn]
     cols, names = [cand[:, ci]], [cn[i] for i in ci]
-    for n in RUN2LIKE_MU:
+    for n in (mu_inputs or RUN2LIKE_MU):
         if n in mn:
             v = mu[:, :, mn.index(n)].astype(np.float32)
             cols += [v.min(1, keepdims=True), v.max(1, keepdims=True)]
@@ -127,6 +127,16 @@ def feature_sets(stats, cand, mu, meta, data_dir, drop=None):
         ok = idx >= 0
         for i, n in enumerate(names):
             X[ok, i] = t[n][idx[ok]]
+        if "mu:softMvaRun3" in (drop or ()) and "softMva" in mn:
+            # softMvaRun3 is not in the 2022-23 MiniAOD: the older soft MVA, pT-ordered as in make_bdt_table
+            v = mu[:, :, mn.index("softMva")].astype(np.float32)
+            order = np.argsort(-mu[:, :, mn.index("log_ptfrac")], axis=1)
+            v = np.take_along_axis(v, order, axis=1)
+            for k in range(3):
+                i = names.index(f"mvaId_mu{k + 1}")
+                X[ok, i] = v[ok, k]
+                names[i] = f"softMva_mu{k + 1}"
+            print("bdt_run2: muon ID inputs from softMva (softMvaRun3 is in the drop list)")
         sets["bdt_run2"] = (X, names, XGB_RUN2)
         extra["massres"] = np.where(ok, t["massres"][np.maximum(idx, 0)], np.nan)
         print(f"bdt_run2 inputs found for {ok.sum()} / {len(ok)} candidates")
@@ -134,7 +144,8 @@ def feature_sets(stats, cand, mu, meta, data_dir, drop=None):
         print(f"no {path}: bdt_run2 skipped (run scripts/make_bdt_table.py at Bari)")
 
     # the transformer's dropped muon/candidate inputs are dropped from these too (bdt_run2 stays exact)
-    sets["bdt_run2like"] = apply_drop(*run2like_matrix(cn, mn, cand, mu), drop) + (XGB_DEFAULT,)
+    r2l_mu = [("softMva" if n == "softMvaRun3" and "mu:softMvaRun3" in (drop or ()) else n) for n in RUN2LIKE_MU]
+    sets["bdt_run2like"] = apply_drop(*run2like_matrix(cn, mn, cand, mu, r2l_mu), drop) + (XGB_DEFAULT,)
     sets["bdt_candmu"] = apply_drop(*candmu_matrix(cn, mn, cand, mu), drop) + (XGB_DEFAULT,)
     if drop:
         print(f"inputs dropped from the BDTs as in the transformer: {[d for d in drop if d.split(':')[0] in ('cand', 'mu')]}")

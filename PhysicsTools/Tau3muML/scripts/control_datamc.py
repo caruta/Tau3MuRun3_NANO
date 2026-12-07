@@ -618,7 +618,7 @@ def classifier_scores(a, names, clf, info, missing):
     """Scores of the loaded classifiers (load_classifiers) for the candidates of chunk `a`;
     inputs that cannot be computed are added to `missing`."""
     import make_bdt_table as MB
-    from tau3muml.compare_bdt import candmu_matrix, run2like_matrix
+    from tau3muml.compare_bdt import RUN2LIKE_MU, candmu_matrix, run2like_matrix
     out = {}
     x, miss = compute_tolerant(a, names)
     missing |= set(miss)
@@ -635,7 +635,8 @@ def classifier_scores(a, names, clf, info, missing):
     X = {}
     for mth, fn in (("bdt_run2like", run2like_matrix), ("bdt_candmu", candmu_matrix)):
         if mth in clf:                  # the columns the BDT was trained with, by name
-            full, fnames = fn(cn, mn, x["cand"], x["mu_feats"])
+            full, fnames = (fn(cn, mn, x["cand"], x["mu_feats"], RUN2LIKE_MU + ["softMva"]) if mth == "bdt_run2like"
+                            else fn(cn, mn, x["cand"], x["mu_feats"]))
             want = info["inputs"].get(mth, fnames)
             X[mth] = full[:, [fnames.index(n) for n in want]]
     if "bdt_run2" in clf:
