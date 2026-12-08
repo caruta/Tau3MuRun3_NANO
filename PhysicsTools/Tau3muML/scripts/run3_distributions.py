@@ -81,7 +81,16 @@ def main():
 
     os.makedirs(args.out, exist_ok=True)
     work = dict(y.split(":", 1) for y in args.years)
-    H = {y: subtracted(w, args.group, args.vars) for y, w in sorted(work.items())}
+    H = {}
+    for y, w in sorted(work.items()):
+        missing = [f for f in ("fit.json", "hists.npz") if not os.path.exists(os.path.join(w, f))]
+        if missing:
+            print(f"WARNING {y}: {', '.join(missing)} not found in {w} - skipping this year "
+                  f"(run fit-merge / hist-merge there, or pass the directory that has them)")
+            continue
+        H[y] = subtracted(w, args.group, args.vars)
+    if not H:
+        sys.exit("no year has fit.json + hists.npz")
     save = {}
     for y, d in H.items():
         for k, v in d.items():
