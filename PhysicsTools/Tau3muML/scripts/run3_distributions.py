@@ -63,6 +63,52 @@ def finite_edges(e):
     return e
 
 
+def merge_groups(e, nbins=22):
+    """Groups of neighbouring quantile bins, each at least 1/nbins of the finite range wide.
+    The equal-population bins of fit.json are very narrow where a variable piles up (e.g. a vertex
+    probability at 0), which makes densities explode; merging gives a readable linear scale.
+    Discrete variables (integer or half-integer edges, few bins) are left alone.
+    Returns a list of (first, last+1) bin indices, or None for no merging."""
+    inner = e[1:-1]
+    if len(e) <= 20 and np.allclose(inner * 2, np.round(inner * 2)):
+        return None
+    lo, hi = e[1], e[-2]
+    minw = (hi - lo) / nbins
+    groups, start, x0 = [], 0, lo
+    for i in range(1, len(e)):
+        right = min(max(e[i], lo), hi) if i < len(e) - 1 else hi
+        if right - x0 >= minw * 0.999 or i == len(e) - 1:
+            groups.append((start, i))
+            start, x0 = i, right
+    if len(groups) > 1 and e[groups[-1][0]] > hi - 0.5 * minw:      # fold a too narrow last group
+        groups[-2] = (groups[-2][0], groups[-1][1])
+        groups.pop()
+    return groups
+
+
+def merge(v, groups):
+    """Apply merge_groups to one year's histograms. Bin edges agree between years to well below a
+    bin width (they come from each year's fit.json quantiles), so the same index groups are used."""
+    if groups is None:
+        return v
+    e = v["edges"]
+    lo, hi = e[1], e[-2]
+    edges = np.array([lo] + [min(max(e[a], lo), hi) for a, _ in groups[1:]] + [hi])
+    out = dict(edges=edges)
+    for f in ("data", "data_var", "mc", "mc_var"):
+        out[f] = np.array([v[f][a:b].sum() for a, b in groups])
+    return out
+
+
+def load_npz(path):
+    z = np.load(path)
+    H = {}
+    for key in z.files:
+        y, k, f = key.split("|")
+        H.setdefault(y, {}).setdefault(k, {})[f] = z[key]
+    return H
+
+
 def density(h, e):
     w = np.diff(e)
     return h / max(h.sum(), 1e-12) / w
@@ -70,10 +116,13 @@ def density(h, e):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("years", nargs="+", help="<year>:<control_datamc work directory>")
+    ap.add_argument("years", nargs="*", help="<year>:<control_datamc work directory>")
     ap.add_argument("--out", default="run3_dists")
     ap.add_argument("--vars", nargs="+", default=DEFAULT_VARS)
     ap.add_argument("--group", default="all", help="fit group of each year (all, or an era such as eraC)")
+    ap.add_argument("--from-npz", help="replot from a dists.npz written by an earlier run (years are then ignored)")
+    ap.add_argument("--no-merge", action="store_true", help="keep the fit.json quantile bins")
+    ap.add_argument("--nbins", type=int, default=22, help="target number of bins after merging")
     args = ap.parse_args()
     import matplotlib
     matplotlib.use("Agg")
@@ -81,8 +130,8 @@ def main():
 
     os.makedirs(args.out, exist_ok=True)
     work = dict(y.split(":", 1) for y in args.years)
-    H = {}
-    for y, w in sorted(work.items()):
+    H = load_npz(args.from_npz) if args.from_npz else {}
+    for y, w in sorted(work.items()) if not args.from_npz else ():
         missing = [f for f in ("fit.json", "hists.npz") if not os.path.exists(os.path.join(w, f))]
         if missing:
             print(f"WARNING {y}: {', '.join(missing)} not found in {w} - skipping this year "
@@ -96,8 +145,16 @@ def main():
         for k, v in d.items():
             for f, a in v.items():
                 save[f"{y}|{k}|{f}"] = a
-    np.savez_compressed(os.path.join(args.out, "dists.npz"), **save)
+    if not args.from_npz:
+        np.savez_compressed(os.path.join(args.out, "dists.npz"), **save)
     mc_year = "2024" if "2024" in H else sorted(H)[0]
+    if not args.no_merge:
+        for k in args.vars:
+            if k in H[mc_year]:
+                g = merge_groups(H[mc_year][k]["edges"], args.nbins)
+                for y in H:
+                    if k in H[y]:
+                        H[y][k] = merge(H[y][k], g)
 
     def draw(axt, axb, k):
         mcv = H[mc_year].get(k)
@@ -146,7 +203,7 @@ def main():
     fig.tight_layout()
     fig.savefig(os.path.join(args.out, "dists_all.png"), dpi=100)
     plt.close(fig)
-    print(f"wrote {args.out}/dists_all.png, dist_<variable>.png and dists.npz "
+    print(f"wrote {args.out}/dists_all.png, dist_<variable>.png" + ("" if args.from_npz else " and dists.npz") + " "
           f"({', '.join(f'{y}: {len(d)} variables' for y, d in H.items())})")
 
 
